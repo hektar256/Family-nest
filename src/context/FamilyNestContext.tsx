@@ -1152,7 +1152,10 @@ export const FamilyNestProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     const response = await SocialLogin.login({
       provider: 'google',
-      options: { scopes: ['email', 'profile'] },
+      // Email and basic profile are included by default on Android.
+      // Do not pass scopes on the stock Capacitor BridgeActivity; custom scopes
+      // require the plugin's modified MainActivity integration.
+      options: {},
     });
 
     if (response.result.responseType !== 'online') {
