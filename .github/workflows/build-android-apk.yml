@@ -45,9 +45,16 @@ jobs:
       - name: Install required Android SDK packages
         run: |
           # sdkmanager requires each SDK package path as its own argument.
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
-          test -d "$ANDROID_HOME/platforms/android-36"
-          test -d "$ANDROID_HOME/build-tools/36.0.0"
+          sdkmanager --install "platforms;android-37" "build-tools;37.0.0"
+          test -d "$ANDROID_HOME/platforms/android-37"
+          test -d "$ANDROID_HOME/build-tools/37.0.0"
+
+      - name: Restore stable Android debug signing key
+        if: ${{ github.event.inputs.build_type == 'debug' || github.event.inputs.build_type == '' || github.event.inputs.build_type == 'auto' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: family-nest-debug-signing-key-v1
 
       - name: Install dependencies
         run: |
@@ -166,6 +173,15 @@ jobs:
             cp app/build/outputs/apk/debug/app-debug.apk "../Family-Nest-v${VERSION_NAME}.apk"
             echo "APK_FILE=Family-Nest-v${VERSION_NAME}.apk" >> "$GITHUB_ENV"
           fi
+
+      - name: Report Android debug signing fingerprint
+        if: steps.signing.outputs.signed != 'true'
+        run: |
+          SHA1="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}')"
+          echo "### Android Google Sign-In setup" >> "$GITHUB_STEP_SUMMARY"
+          echo "Package name: `app.familynest.home`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Debug signing SHA-1: `${SHA1}`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Register this package name and SHA-1 as an Android OAuth client in the same Google Cloud project as the Firebase Web OAuth client." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
