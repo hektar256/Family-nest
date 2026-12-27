@@ -1,12 +1,12 @@
 {
-  "projectId": "credible-atrium-j4flp",
-  "appId": "1:247007870675:web:59f720a47e74068a3dde26",
-  "apiKey": "AIzaSyCi3_X-isJbbKcm_IIkZc-raxpSqOzATOY",
-  "authDomain": "credible-atrium-j4flp.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-familynest-0263945a-dcf7-4960-9039-42d0d8ef8558",
-  "storageBucket": "credible-atrium-j4flp.firebasestorage.app",
-  "messagingSenderId": "247007870675",
-  "measurementId": "",
-  "oAuthClientId": "247007870675-q0ne7nccvtbdlab4cab6hs94u5cmbsed.apps.googleusercontent.com",
+  "projectId": "family-nest-87aaf",
+  "appId": "1:965630102675:web:f04dff65405bb1c7ba9166",
+  "apiKey": "AIzaSyAw7KuUBuNUjUAKW8xK9kxEyutx4R-O4",
+  "authDomain": "family-nest-87aaf.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "family-nest-87aaf.firebasestorage.app",
+  "messagingSenderId": "965630102675",
+  "measurementId": "G-N2VJ57SH9G",
+  "oAuthClientId": "965630102675-qkrfq5nf1u3qn9nj5te313nnjo6udfsp.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }
