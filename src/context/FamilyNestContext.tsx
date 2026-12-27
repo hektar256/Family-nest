@@ -69,6 +69,7 @@ import {
   storage,
   testConnection,
 } from '../lib/firebase';
+import { inferContentType, isVideoFile } from '../lib/mediaUtils';
 
 const PREFS_KEY = 'family_nest_ui_prefs_v2';
 
@@ -240,7 +241,7 @@ interface FamilyNestContextValue {
   addMemoryComment: (memoryId: string, text: string) => void;
   recordMemoryView: (memoryId: string) => void;
   updateMemoryOfflineStatus: (memoryId: string, status: OfflineStatus) => void;
-  addUploadedMemory: (item: Omit<MemoryItem, 'id' | 'uploadedAt' | 'originalDate' | 'uploadedBy' | 'viewers' | 'reactions' | 'comments'>) => void;
+  addUploadedMemory: (item: Omit<MemoryItem, 'id' | 'uploadedAt' | 'originalDate' | 'uploadedBy' | 'viewers' | 'reactions' | 'comments'>) => Promise<void>;
   deleteMemory: (memoryId: string) => void;
   toggleMemoryInAlbum: (memoryId: string, albumId: string) => void;
   createAlbum: (name: string, description: string, coverMemoryId: string) => void;
@@ -1362,10 +1363,20 @@ export const FamilyNestProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const uploadMediaFile = useCallback(
     (file: File, onProgress?: (pct: number) => void): Promise<string> => {
       if (!uid || !familyId) return Promise.reject(new Error('No active family workspace.'));
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-60);
+      if (file.size === 0) return Promise.reject(new Error('This file appears to be empty.'));
+      const kind: 'photo' | 'video' = isVideoFile(file) ? 'video' : 'photo';
+      const contentType = inferContentType(file, kind);
+      const fallbackExt = kind === 'video' ? 'mp4' : 'jpg';
+      const cleaned = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-60) || `memory.${fallbackExt}`;
+      const hasExt = /\.[a-zA-Z0-9]{2,5}$/.test(cleaned);
+      const safeName = hasExt ? cleaned : `${cleaned}.${fallbackExt}`;
       const storageRef = ref(storage, `families/${familyId}/memories/${Date.now()}_${safeName}`);
+      const metadata = {
+        contentType,
+        cacheControl: 'public, max-age=31536000',
+      };
       return new Promise((resolve, reject) => {
-        const task = uploadBytesResumable(storageRef, file);
+        const task = uploadBytesResumable(storageRef, file, metadata);
         task.on(
           'state_changed',
           (snap) => {
@@ -1677,30 +1688,39 @@ export const FamilyNestProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, []);
 
   const addUploadedMemory = useCallback(
-    (item: Omit<MemoryItem, 'id' | 'uploadedAt' | 'originalDate' | 'uploadedBy' | 'viewers' | 'reactions' | 'comments'>) => {
-      if (!uid || !familyId) return;
+    async (item: Omit<MemoryItem, 'id' | 'uploadedAt' | 'originalDate' | 'uploadedBy' | 'viewers' | 'reactions' | 'comments'>) => {
+      if (!uid || !familyId) throw new Error('No active family workspace.');
       const id = makeId('mem');
-      setDoc(doc(db, 'families', familyId, 'memories', id), {
-        id,
-        type: item.type,
-        src: item.src.slice(0, 1200),
-        aspect: item.aspect,
-        title: item.title.slice(0, 140),
-        caption: item.caption.slice(0, 1000),
-        uploadedBy: uid,
-        fileType: item.fileType.slice(0, 80),
-        fileSizeMb: Number(item.fileSizeMb) || 0,
-        ...(typeof item.durationSec === 'number' ? { durationSec: item.durationSec } : {}),
-        albumIds: item.albumIds.slice(0, 20),
-        locationLabel: (item.locationLabel ?? '').slice(0, 120),
-        favoriteBy: item.isFavorite ? [uid] : [],
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      })
-        .then(() => {
-          pushPersonalNotification('New memory added', `${item.title} was saved to Family Memories.`, 'memory', 'memories', id);
-        })
-        .catch((err) => handleFirestoreError(err, OperationType.CREATE, `families/${familyId}/memories/${id}`));
+      try {
+        await setDoc(doc(db, 'families', familyId, 'memories', id), {
+          id,
+          type: item.type,
+          src: item.src.slice(0, 1200),
+          aspect: item.aspect,
+          title: item.title.slice(0, 140),
+          caption: item.caption.slice(0, 1000),
+          uploadedBy: uid,
+          fileType: item.fileType.slice(0, 80),
+          fileSizeMb: Number(item.fileSizeMb) || 0,
+          ...(typeof item.durationSec === 'number' && Number.isFinite(item.durationSec)
+            ? { durationSec: Math.max(1, Math.round(item.durationSec)) }
+            : {}),
+          albumIds: item.albumIds.slice(0, 20),
+          locationLabel: (item.locationLabel ?? '').slice(0, 120),
+          favoriteBy: item.isFavorite ? [uid] : [],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        pushPersonalNotification(
+          item.type === 'video' ? 'New video added' : 'New photo added',
+          `${item.title} was saved to Family Memories.`,
+          'memory',
+          'memories',
+          id
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `families/${familyId}/memories/${id}`);
+      }
     },
     [uid, familyId, pushPersonalNotification]
   );

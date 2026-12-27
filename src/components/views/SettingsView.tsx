@@ -209,14 +209,14 @@ export const SettingsView: React.FC = () => {
         <SectionHeading title="Privacy & Security" />
         <div className="fn-card rounded-3xl px-5 md:px-6 py-2 divide-y divide-[var(--fn-border)]">
           <ToggleSwitch
-            label="Biometric Security (Face ID / Fingerprint)"
-            description="Simulated lock readiness for native iOS and Android apps."
+            label="Use Fingerprint When Available"
+            description="Turn on fingerprint or face unlock inside Private Diary → Lock Settings."
             checked={biometricEnabled}
             onChange={setBiometricEnabled}
           />
           <ToggleSwitch
             label="Lock Private Diary"
-            description="Require unlock before viewing personal reflections."
+            description="Ask for your 4-digit PIN or fingerprint before opening your notes."
             checked={diaryLocked}
             onChange={setDiaryLocked}
           />

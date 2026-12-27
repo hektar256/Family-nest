@@ -15,12 +15,21 @@ import {
 import { useFamilyNest } from '../../context/FamilyNestContext';
 import { Album, MemoryItem } from '../../types/familyNest';
 import {
+  formatDuration,
+  formatUploadError,
+  inferContentType,
+  isVideoFile,
+  isVideoUrl,
+  readVideoMetadata,
+} from '../../lib/mediaUtils';
+import {
   BottomSheet,
   ConfirmDialog,
   DemoNote,
   EmptyState,
   PrimaryButton,
   SafeImage,
+  SafeVideoThumb,
   SectionHeading,
   SegmentedControl,
 } from '../ui/Primitives';
@@ -137,84 +146,135 @@ export const MemoriesView: React.FC = () => {
     setAlbumSheetOpen(false);
   };
 
+  const MAX_FILE_BYTES = 250 * 1024 * 1024;
+
+  const revokePreview = (url: string) => {
+    if (url.startsWith('blob:')) {
+      URL.revokeObjectURL(url);
+    }
+  };
+
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploadError('');
     const files = Array.from(e.target.files ?? []);
-    const additions: PendingUpload[] = files.map((file) => ({
-      id: `${Date.now()}-${Math.random()}`,
-      file,
-      previewUrl: URL.createObjectURL(file),
-      type: file.type.startsWith('video') ? 'video' : 'photo',
-      title: file.name.replace(/\.[^.]+$/, ''),
-      caption: '',
-    }));
-    setPendingFiles((prev) => [...prev, ...additions]);
+    const additions: PendingUpload[] = [];
+    for (const file of files) {
+      if (file.size === 0) {
+        setUploadError(`"${file.name}" looks empty. Please pick another file.`);
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        setUploadError(`"${file.name}" is too large (${(file.size / (1024 * 1024)).toFixed(0)} MB). Please pick a video under 250 MB.`);
+        continue;
+      }
+      additions.push({
+        id: `${Date.now()}-${Math.random()}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        type: isVideoFile(file) ? 'video' : 'photo',
+        title: file.name.replace(/\.[^.]+$/, '') || 'Shared memory',
+        caption: '',
+      });
+    }
+    if (additions.length > 0) {
+      setPendingFiles((prev) => [...prev, ...additions]);
+    }
     e.target.value = '';
   };
 
   const startRealUpload = async () => {
     setUploadError('');
     if (pendingFiles.length === 0 && !uploadUrl.trim()) {
-      setUploadError('Select a photo/video file or paste an HTTPS image URL.');
+      setUploadError('Please choose a photo or video, or paste a web link.');
       return;
     }
 
     if (uploadUrl.trim() && pendingFiles.length === 0) {
-      addUploadedMemory({
-        type: 'photo',
-        src: uploadUrl.trim(),
-        aspect: 'landscape',
-        title: uploadTitle.trim() || 'Shared memory',
-        caption: uploadCaption.trim(),
-        fileType: 'image/url',
-        fileSizeMb: 0,
-        albumIds: uploadAlbumId ? [uploadAlbumId] : [],
-        isFavorite: false,
-        offlineStatus: 'pending',
-        locationLabel: '',
-      });
-      setUploadUrl('');
-      setUploadTitle('');
-      setUploadCaption('');
-      setUploadOpen(false);
-      showToast('Memory saved to Family Nest', 'success');
+      const trimmedUrl = uploadUrl.trim();
+      const videoLink = isVideoUrl(trimmedUrl);
+      setUploadProgress(50);
+      try {
+        await addUploadedMemory({
+          type: videoLink ? 'video' : 'photo',
+          src: trimmedUrl,
+          aspect: 'landscape',
+          title: uploadTitle.trim() || (videoLink ? 'Shared video' : 'Shared photo'),
+          caption: uploadCaption.trim(),
+          fileType: videoLink ? 'video/mp4' : 'image/url',
+          fileSizeMb: 0,
+          albumIds: uploadAlbumId ? [uploadAlbumId] : [],
+          isFavorite: false,
+          offlineStatus: 'pending',
+          locationLabel: '',
+        });
+        setUploadUrl('');
+        setUploadTitle('');
+        setUploadCaption('');
+        setUploadProgress(null);
+        setUploadOpen(false);
+        showToast(videoLink ? 'Video saved to Family Nest' : 'Photo saved to Family Nest', 'success');
+      } catch (err) {
+        setUploadProgress(null);
+        setUploadError(formatUploadError(err, videoLink ? 'video' : 'photo'));
+      }
       return;
     }
 
-    setUploadProgress(5);
+    setUploadProgress(3);
+    let currentKind: 'photo' | 'video' = 'photo';
+    let savedCount = 0;
+    const remaining = [...pendingFiles];
+
     try {
       for (let i = 0; i < pendingFiles.length; i += 1) {
         const p = pendingFiles[i];
+        currentKind = p.type;
+        const mimeType = inferContentType(p.file, p.type);
+        const videoMeta = p.type === 'video' ? await readVideoMetadata(p.file) : { aspect: 'landscape' as const };
+
         const url = await uploadMediaFile(p.file, (pct) => {
-          const overall = Math.round(((i + pct / 100) / pendingFiles.length) * 100);
+          const overall = Math.round(((i + pct / 100) / pendingFiles.length) * 95);
           setUploadProgress(Math.max(5, overall));
         });
-        addUploadedMemory({
+
+        await addUploadedMemory({
           type: p.type,
           src: url,
-          aspect: 'landscape',
-          title: uploadTitle.trim() || p.title || 'Shared memory',
+          aspect: videoMeta.aspect,
+          title: uploadTitle.trim() || p.title || (p.type === 'video' ? 'Shared video' : 'Shared photo'),
           caption: uploadCaption.trim() || p.caption || '',
-          fileType: p.file.type || (p.type === 'video' ? 'video/mp4' : 'image/jpeg'),
-          fileSizeMb: Number((p.file.size / (1024 * 1024)).toFixed(1)) || 0.1,
+          fileType: mimeType,
+          fileSizeMb: Math.max(0.1, Number((p.file.size / (1024 * 1024)).toFixed(1))),
+          ...(typeof videoMeta.durationSec === 'number' ? { durationSec: videoMeta.durationSec } : {}),
           albumIds: uploadAlbumId ? [uploadAlbumId] : [],
           isFavorite: false,
           offlineStatus: 'downloaded',
           locationLabel: '',
         });
+
+        revokePreview(p.previewUrl);
+        remaining.shift();
+        savedCount += 1;
       }
+
       setPendingFiles([]);
       setUploadCaption('');
       setUploadTitle('');
       setUploadUrl('');
       setUploadProgress(null);
       setUploadOpen(false);
-      showToast('Uploaded to Family Nest cloud library', 'success');
-    } catch (err) {
-      setUploadProgress(null);
-      const msg = err instanceof Error ? err.message : 'Upload failed.';
-      setUploadError(
-        `Cloud upload failed (${msg}). Ensure Firebase Storage rules allow authenticated family uploads, or paste an HTTPS image URL below.`
+      showToast(
+        savedCount === 1
+          ? currentKind === 'video'
+            ? 'Video uploaded successfully'
+            : 'Photo uploaded successfully'
+          : `${savedCount} items uploaded successfully`,
+        'success'
       );
+    } catch (err) {
+      setPendingFiles(remaining);
+      setUploadProgress(null);
+      setUploadError(formatUploadError(err, currentKind));
     }
   };
 
@@ -295,11 +355,15 @@ export const MemoriesView: React.FC = () => {
                   onClick={() => setSelectedAlbumId(alb.id)}
                   className="relative aspect-[4/3] w-full overflow-hidden group text-left"
                 >
-                  <SafeImage
-                    src={cover?.src ?? ''}
-                    alt={alb.name}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
+                  {cover?.type === 'video' ? (
+                    <SafeVideoThumb src={cover.src} alt={alb.name} className="w-full h-full" showPlayBadge={false} />
+                  ) : (
+                    <SafeImage
+                      src={cover?.src ?? ''}
+                      alt={alb.name}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent" />
                   <div className="absolute bottom-3 left-3.5 right-3.5 text-white text-xs tabular-nums">
                     {items.length} {items.length === 1 ? 'item' : 'items'} · {contributors.length} contributors
@@ -351,7 +415,11 @@ export const MemoriesView: React.FC = () => {
                     onClick={() => openMemoryViewer(mem.id)}
                     className="w-16 h-16 rounded-xl overflow-hidden shrink-0"
                   >
-                    <SafeImage src={mem.src} alt={mem.title} className="w-full h-full object-cover" />
+                    {mem.type === 'video' ? (
+                      <SafeVideoThumb src={mem.src} alt={mem.title} className="w-full h-full" showPlayBadge={false} />
+                    ) : (
+                      <SafeImage src={mem.src} alt={mem.title} className="w-full h-full object-cover" />
+                    )}
                   </button>
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium text-[var(--fn-text)] truncate">{mem.title}</div>
@@ -469,7 +537,11 @@ export const MemoriesView: React.FC = () => {
                     albumCoverId === m.id ? 'border-[var(--fn-accent)] scale-[0.97]' : 'border-transparent'
                   }`}
                 >
-                  <SafeImage src={m.src} alt={m.title} className="w-full h-full object-cover" />
+                  {m.type === 'video' ? (
+                    <SafeVideoThumb src={m.src} alt={m.title} className="w-full h-full" showPlayBadge={false} />
+                  ) : (
+                    <SafeImage src={m.src} alt={m.title} className="w-full h-full object-cover" />
+                  )}
                 </button>
               ))}
             </div>
@@ -505,19 +577,19 @@ export const MemoriesView: React.FC = () => {
           setUploadOpen(false);
           setUploadError('');
         }}
-        title="Add Memory"
-        subtitle="Upload photos or videos to Firebase Storage, or add via HTTPS image URL."
+        title="Add Photo or Video"
+        subtitle="Pick a photo or video from your phone (videos up to 250 MB)."
       >
         <div className="space-y-4">
           {uploadError && (
-            <div className="p-3 rounded-xl bg-[#b33a2b]/10 border border-[#b33a2b]/25 text-xs text-[#b33a2b] dark:text-[#f09d93]">
+            <div className="p-3.5 rounded-2xl bg-[#b33a2b]/10 border border-[#b33a2b]/25 text-sm text-[#a62d1e] dark:text-[#ffb0a6] leading-snug">
               {uploadError}
             </div>
           )}
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*,video/*"
+            accept="image/*,video/*,.mp4,.mov,.m4v,.webm,.3gp"
             multiple
             onChange={handleFileSelect}
             className="hidden"
@@ -525,33 +597,47 @@ export const MemoriesView: React.FC = () => {
 
           <button
             type="button"
+            disabled={uploadProgress !== null}
             onClick={() => fileInputRef.current?.click()}
-            className="w-full py-7 rounded-2xl border border-dashed border-[var(--fn-border-strong)] bg-[var(--fn-surface-2)]/50 flex flex-col items-center justify-center gap-2 hover:border-[var(--fn-accent)] transition-colors"
+            className="w-full py-7 rounded-[24px] border-2 border-dashed border-[var(--fn-border-strong)] bg-[var(--fn-surface-2)]/60 flex flex-col items-center justify-center gap-2 hover:border-[var(--fn-accent)] disabled:opacity-50 transition-colors fn-tap"
           >
-            <ImagePlus className="w-6 h-6 text-[var(--fn-accent)]" />
-            <span className="text-sm font-medium text-[var(--fn-text)]">Select photos or videos</span>
-            <span className="text-xs text-[var(--fn-text-muted)]">Uploads directly to cloud storage</span>
+            <ImagePlus className="w-7 h-7 text-[var(--fn-accent)]" />
+            <span className="text-base font-semibold text-[var(--fn-text)]">Choose Photos or Videos</span>
+            <span className="text-sm text-[var(--fn-text-muted)]">Tap here to pick from your gallery</span>
           </button>
 
           {pendingFiles.length > 0 && (
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2.5">
               {pendingFiles.map((item) => (
-                <div key={item.id} className="relative aspect-square rounded-xl overflow-hidden bg-[var(--fn-surface-2)]">
+                <div key={item.id} className="relative aspect-square rounded-2xl overflow-hidden bg-[var(--fn-surface-2)]">
                   {item.type === 'video' ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-[var(--fn-text-muted)] gap-1">
-                      <Film className="w-5 h-5" />
-                      <span className="text-[10px] px-1 truncate max-w-full">{item.title}</span>
+                    <div className="w-full h-full relative">
+                      <video
+                        src={`${item.previewUrl}#t=0.1`}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-black/60 px-2 py-1 flex items-center gap-1 text-white text-[11px]">
+                        <Film className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{(item.file.size / (1024 * 1024)).toFixed(1)} MB</span>
+                      </div>
                     </div>
                   ) : (
                     <img src={item.previewUrl} alt={item.title} className="w-full h-full object-cover" />
                   )}
                   <button
                     type="button"
-                    onClick={() => setPendingFiles((prev) => prev.filter((p) => p.id !== item.id))}
+                    disabled={uploadProgress !== null}
+                    onClick={() => {
+                      revokePreview(item.previewUrl);
+                      setPendingFiles((prev) => prev.filter((p) => p.id !== item.id));
+                    }}
                     aria-label="Remove selected file"
-                    className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/65 text-white flex items-center justify-center"
+                    className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center disabled:opacity-40"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               ))}
@@ -559,13 +645,13 @@ export const MemoriesView: React.FC = () => {
           )}
 
           <div>
-            <label className="block text-xs font-medium text-[var(--fn-text-secondary)] mb-1.5">Or paste HTTPS Image URL</label>
+            <label className="block text-sm font-medium text-[var(--fn-text-secondary)] mb-1.5">Or paste a photo or video link</label>
             <input
               type="url"
               value={uploadUrl}
               onChange={(e) => setUploadUrl(e.target.value)}
               placeholder="https://…"
-              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--fn-surface-2)] border border-[var(--fn-border)] text-sm text-[var(--fn-text)]"
+              className="w-full min-h-[48px] px-4 rounded-2xl bg-[var(--fn-surface-2)] border border-[var(--fn-border)] text-[15px] text-[var(--fn-text)]"
             />
           </div>
 
@@ -649,12 +735,16 @@ const MemoryCard: React.FC<{
     }`}
   >
     <button type="button" onClick={onOpen} className="absolute inset-0 w-full h-full text-left">
-      <SafeImage
-        src={mem.src}
-        alt={mem.title}
-        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-      />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent" />
+      {mem.type === 'video' ? (
+        <SafeVideoThumb src={mem.src} alt={mem.title} className="w-full h-full" />
+      ) : (
+        <SafeImage
+          src={mem.src}
+          alt={mem.title}
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+        />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent pointer-events-none" />
     </button>
 
     {/* Top subtle actions */}
@@ -689,7 +779,7 @@ const MemoryCard: React.FC<{
         {mem.type === 'video' && (
           <>
             <span>·</span>
-            <span>0:{String(mem.durationSec ?? 30).padStart(2, '0')}</span>
+            <span>{formatDuration(mem.durationSec ?? 0)}</span>
           </>
         )}
         {mem.offlineStatus !== 'downloaded' && (

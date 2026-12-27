@@ -1,0 +1,26 @@
+rules_version = '2';
+
+// Firebase Storage security rules for Family Nest
+// Copy & publish in Firebase Console -> Storage -> Rules
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Shared family photos and videos
+    match /families/{familyId}/memories/{fileName} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+        && request.resource.size > 0
+        && request.resource.size <= 250 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*')
+          || request.resource.contentType.matches('video/.*')
+          || request.resource.contentType == 'application/octet-stream'
+        );
+      allow delete: if request.auth != null;
+    }
+
+    // Deny everything else by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

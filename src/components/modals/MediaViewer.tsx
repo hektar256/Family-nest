@@ -7,8 +7,6 @@ import {
   Heart,
   Info,
   MessageCircle,
-  Pause,
-  Play,
   Send,
   Share2,
   Trash2,
@@ -49,8 +47,6 @@ export const MediaViewer: React.FC = () => {
   const [panel, setPanel] = useState<'none' | 'info' | 'comments'>('none');
   const [zoom, setZoom] = useState(1);
   const [commentText, setCommentText] = useState('');
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [videoTime, setVideoTime] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const index = memories.findIndex((m) => m.id === selectedMemoryId);
@@ -58,8 +54,6 @@ export const MediaViewer: React.FC = () => {
 
   useEffect(() => {
     setZoom(1);
-    setIsPlaying(false);
-    setVideoTime(0);
   }, [selectedMemoryId]);
 
   useEffect(() => {
@@ -77,27 +71,11 @@ export const MediaViewer: React.FC = () => {
     };
   }, [memory, index, memories, closeMemoryViewer, openMemoryViewer]);
 
-  useEffect(() => {
-    if (!isPlaying || !memory || memory.type !== 'video') return;
-    const dur = memory.durationSec ?? 42;
-    const timer = window.setInterval(() => {
-      setVideoTime((t) => {
-        if (t + 1 >= dur) {
-          setIsPlaying(false);
-          return 0;
-        }
-        return t + 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, memory]);
-
   if (!memory) return null;
 
   const memberById = (id: string) => members.find((m) => m.id === id);
   const uploader = memberById(memory.uploadedBy);
   const memAlbums = albums.filter((a) => memory.albumIds.includes(a.id));
-  const duration = memory.durationSec ?? 42;
 
   const handleSubmitComment = (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,14 +107,16 @@ export const MediaViewer: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => (z > 1 ? 1 : 1.75))}
-              aria-label="Toggle zoom"
-              className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center hover:bg-white/10 transition-colors"
-            >
-              {zoom > 1 ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
-            </button>
+            {memory.type !== 'video' && (
+              <button
+                type="button"
+                onClick={() => setZoom((z) => (z > 1 ? 1 : 1.75))}
+                aria-label="Toggle zoom"
+                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center hover:bg-white/10 transition-colors"
+              >
+                {zoom > 1 ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
@@ -160,18 +140,29 @@ export const MediaViewer: React.FC = () => {
             <ChevronLeft className="w-5 h-5" />
           </button>
 
-          <div
-            onDoubleClick={() => setZoom((z) => (z > 1 ? 1 : 1.75))}
-            className="max-h-full max-w-full transition-transform duration-200 flex items-center justify-center cursor-zoom-in"
-            style={{ transform: `scale(${zoom})` }}
-          >
-            <SafeImage
+          {memory.type === 'video' ? (
+            <video
+              key={memory.id}
               src={memory.src}
-              alt={memory.title}
-              loading="eager"
-              className="max-h-[68vh] lg:max-h-[78vh] w-auto max-w-full object-contain rounded-lg"
+              controls
+              playsInline
+              preload="metadata"
+              className="max-h-[68vh] lg:max-h-[78vh] w-auto max-w-full rounded-xl bg-black shadow-2xl"
             />
-          </div>
+          ) : (
+            <div
+              onDoubleClick={() => setZoom((z) => (z > 1 ? 1 : 1.75))}
+              className="max-h-full max-w-full transition-transform duration-200 flex items-center justify-center cursor-zoom-in"
+              style={{ transform: `scale(${zoom})` }}
+            >
+              <SafeImage
+                src={memory.src}
+                alt={memory.title}
+                loading="eager"
+                className="max-h-[68vh] lg:max-h-[78vh] w-auto max-w-full object-contain rounded-lg"
+              />
+            </div>
+          )}
 
           <button
             type="button"
@@ -184,34 +175,8 @@ export const MediaViewer: React.FC = () => {
           </button>
         </div>
 
-        {/* Caption, Video Timeline & Bottom Action Bar */}
+        {/* Caption & Bottom Action Bar */}
         <div className="relative z-20 px-4 md:px-6 pb-5 pt-4 bg-gradient-to-t from-black/90 via-black/70 to-transparent space-y-3">
-          {memory.type === 'video' && (
-            <div className="max-w-xl mx-auto flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setIsPlaying((p) => !p)}
-                aria-label={isPlaying ? 'Pause video preview' : 'Play video preview'}
-                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
-              >
-                {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-              </button>
-              <span className="text-[11px] tabular-nums text-white/75 w-9">
-                0:{String(videoTime).padStart(2, '0')}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={duration}
-                value={videoTime}
-                onChange={(e) => setVideoTime(Number(e.target.value))}
-                className="flex-1 accent-white"
-              />
-              <span className="text-[11px] tabular-nums text-white/75 w-9 text-right">
-                0:{String(duration).padStart(2, '0')}
-              </span>
-            </div>
-          )}
 
           {memory.caption && (
             <p className="text-sm text-white/85 max-w-2xl mx-auto text-center leading-relaxed">

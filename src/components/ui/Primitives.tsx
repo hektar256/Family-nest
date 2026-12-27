@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ImageOff, X } from 'lucide-react';
+import { Film, ImageOff, Play, X } from 'lucide-react';
 import { FamilyMember } from '../../types/familyNest';
 
 export const Avatar: React.FC<{
@@ -65,6 +65,47 @@ export const SafeImage: React.FC<{
   );
 };
 
+export const SafeVideoThumb: React.FC<{
+  src: string;
+  alt: string;
+  className?: string;
+  showPlayBadge?: boolean;
+}> = ({ src, alt, className = '', showPlayBadge = true }) => {
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <div className={`relative overflow-hidden bg-[#0f172a] ${className}`}>
+      {failed || !src ? (
+        <div
+          className="w-full h-full flex flex-col items-center justify-center gap-2 text-white/75"
+          role="img"
+          aria-label={alt}
+        >
+          <Film className="w-7 h-7 opacity-80" />
+          <span className="text-xs font-medium px-3 text-center truncate max-w-full">Video</span>
+        </div>
+      ) : (
+        <video
+          src={`${src}#t=0.1`}
+          muted
+          playsInline
+          preload="metadata"
+          aria-label={alt}
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover"
+        />
+      )}
+      {showPlayBadge && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-md border border-white/35 text-white flex items-center justify-center shadow-lg">
+            <Play className="w-5 h-5 fill-white ml-0.5" />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const SectionHeading: React.FC<{
   title: string;
   subtitle?: string;
@@ -73,11 +114,11 @@ export const SectionHeading: React.FC<{
 }> = ({ title, subtitle, action, className = '' }) => (
   <div className={`flex items-end justify-between gap-4 px-1 ${className}`}>
     <div className="min-w-0">
-      <h2 className="font-display text-[19px] md:text-[21px] font-semibold tracking-tight text-[var(--fn-text)]">
+      <h2 className="font-display text-[21px] md:text-[23px] font-bold tracking-tight text-[var(--fn-text)]">
         {title}
       </h2>
       {subtitle && (
-        <p className="text-xs md:text-sm text-[var(--fn-text-muted)] mt-0.5">{subtitle}</p>
+        <p className="text-sm text-[var(--fn-text-muted)] mt-0.5">{subtitle}</p>
       )}
     </div>
     {action && <div className="shrink-0">{action}</div>}
@@ -178,12 +219,12 @@ export const BottomSheet: React.FC<{
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="min-h-[38px] min-w-[38px] -mr-1 rounded-full fn-glass-control flex items-center justify-center text-[var(--fn-text-secondary)] hover:text-[var(--fn-text)] fn-tap"
+            className="min-h-[44px] min-w-[44px] -mr-1 rounded-full fn-glass-control flex items-center justify-center text-[var(--fn-text)] hover:opacity-90 fn-tap"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
-        <div className="p-5 overflow-y-auto flex-1">{children}</div>
+        <div className="p-5 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] overflow-y-auto flex-1">{children}</div>
       </div>
     </div>
   );
@@ -250,8 +291,8 @@ export const ToggleSwitch: React.FC<{
 }> = ({ checked, onChange, label, description }) => (
   <div className="flex items-center justify-between gap-4 py-3.5">
     <div className="min-w-0">
-      <div className="text-sm font-medium text-[var(--fn-text)]">{label}</div>
-      {description && <div className="text-xs text-[var(--fn-text-muted)] mt-0.5">{description}</div>}
+      <div className="text-[15px] font-semibold text-[var(--fn-text)]">{label}</div>
+      {description && <div className="text-sm text-[var(--fn-text-muted)] mt-0.5 leading-snug">{description}</div>}
     </div>
     <button
       type="button"
@@ -294,7 +335,7 @@ export const PrimaryButton: React.FC<
     <button
       type="button"
       {...props}
-      className={`min-h-[44px] px-5 py-2 rounded-full text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 fn-tap disabled:opacity-50 ${styles} ${className}`}
+      className={`min-h-[48px] px-5 py-2.5 rounded-full text-[15px] font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 fn-tap disabled:opacity-50 ${styles} ${className}`}
     >
       {children}
     </button>
