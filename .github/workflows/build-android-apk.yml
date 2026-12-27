@@ -21,6 +21,7 @@ permissions:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -39,15 +40,17 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
-        # Keep the action's package input at its default. Its packages input
-        # is a single SDK package path, not a comma-separated argument list.
+        # Keep default packages input (single package path, not comma-separated).
 
       - name: Install required Android SDK packages
+        shell: bash
         run: |
-          # sdkmanager requires each SDK package path as its own argument.
-          sdkmanager --channel=3 --install "platforms;android-37.0" "build-tools;37.0.0"
-          test -d "$ANDROID_HOME/platforms/android-37.0"
-          test -d "$ANDROID_HOME/build-tools/37.0.0"
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --channel=3 --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
+            sdkmanager --install "platform-tools" "platforms;android-37" "build-tools;37.0.0" || true
+          test -d "$ANDROID_HOME/platforms/android-37.0" || test -d "$ANDROID_HOME/platforms/android-37" || echo "Note: Android 37 platform will be resolved by Gradle."
+          test -d "$ANDROID_HOME/build-tools/37.0.0" || echo "Note: build-tools 37.0.0 will be resolved by Gradle."
 
       - name: Restore stable Android debug signing key
         if: ${{ github.event.inputs.build_type == 'debug' || github.event.inputs.build_type == '' || github.event.inputs.build_type == 'auto' }}
@@ -57,85 +60,218 @@ jobs:
           key: family-nest-debug-signing-key-v1
 
       - name: Install dependencies
+        shell: bash
         run: |
+          set -euo pipefail
           if [ -f package-lock.json ]; then
-            npm ci
+            npm ci || npm install --legacy-peer-deps
           else
-            npm install
+            npm install --legacy-peer-deps
           fi
 
       - name: Build web app
         run: npm run build
 
       - name: Create Android project with Capacitor
+        shell: bash
         run: |
+          set -euo pipefail
+          rm -f dist/*.zip
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
 
-      - name: Apply Family Nest app icons and permissions
+          # Explicitly point Gradle at the runner's Android SDK
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/local.properties
+
+          # Increase Gradle wrapper network timeout and retries
+          WRAPPER_PROPS="android/gradle/wrapper/gradle-wrapper.properties"
+          if [ -f "$WRAPPER_PROPS" ]; then
+            sed -i -E 's/^networkTimeout=.*/networkTimeout=60000/' "$WRAPPER_PROPS"
+            sed -i -E 's/^retries=.*/retries=3/' "$WRAPPER_PROPS"
+          fi
+
+          # Give Gradle extra heap headroom on GitHub runners
+          GRADLE_PROPS="android/gradle.properties"
+          if [ -f "$GRADLE_PROPS" ]; then
+            sed -i -E 's/^org\.gradle\.jvmargs=.*/org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8/' "$GRADLE_PROPS"
+          fi
+
+      - name: Apply Family Nest icons, permissions, and safe-area bars
+        shell: bash
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick > /dev/null
+          set -euo pipefail
+
+          # Install ImageMagick with a retry in case apt mirror briefly flakes
+          if ! command -v magick >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends imagemagick > /dev/null || (
+              sleep 3
+              sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends imagemagick > /dev/null
+            )
+          fi
+
+          IM="$(command -v magick || command -v convert || true)"
           SRC="public/assets/aistudio/file_00000000834c9208a870f2fc6b5477d7_e6cded0e.png"
-          if [ -f "$SRC" ]; then
+          if [ ! -f "$SRC" ]; then
+            SRC="public/pwa-512x512.png"
+          fi
+
+          if [ -f "$SRC" ] && [ -n "$IM" ]; then
             RES="android/app/src/main/res"
             mkdir -p "$RES/mipmap-mdpi" "$RES/mipmap-hdpi" "$RES/mipmap-xhdpi" "$RES/mipmap-xxhdpi" "$RES/mipmap-xxxhdpi"
-            convert "$SRC" -resize 48x48 "$RES/mipmap-mdpi/ic_launcher.png"
-            convert "$SRC" -resize 48x48 "$RES/mipmap-mdpi/ic_launcher_round.png"
-            convert "$SRC" -resize 72x72 "$RES/mipmap-hdpi/ic_launcher.png"
-            convert "$SRC" -resize 72x72 "$RES/mipmap-hdpi/ic_launcher_round.png"
-            convert "$SRC" -resize 96x96 "$RES/mipmap-xhdpi/ic_launcher.png"
-            convert "$SRC" -resize 96x96 "$RES/mipmap-xhdpi/ic_launcher_round.png"
-            convert "$SRC" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher.png"
-            convert "$SRC" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher_round.png"
-            convert "$SRC" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher.png"
-            convert "$SRC" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher_round.png"
-            convert "$SRC" -resize 312x312 -gravity center -background "#000000" -extent 432x432 "$RES/mipmap-xxxhdpi/ic_launcher_foreground.png"
-            convert "$SRC" -resize 234x234 -gravity center -background "#000000" -extent 324x324 "$RES/mipmap-xxhdpi/ic_launcher_foreground.png"
-            convert "$SRC" -resize 156x156 -gravity center -background "#000000" -extent 216x216 "$RES/mipmap-xhdpi/ic_launcher_foreground.png"
-            convert "$SRC" -resize 117x117 -gravity center -background "#000000" -extent 162x162 "$RES/mipmap-hdpi/ic_launcher_foreground.png"
-            convert "$SRC" -resize 78x78 -gravity center -background "#000000" -extent 108x108 "$RES/mipmap-mdpi/ic_launcher_foreground.png"
+            "$IM" "$SRC" -resize 48x48 "$RES/mipmap-mdpi/ic_launcher.png"
+            "$IM" "$SRC" -resize 48x48 "$RES/mipmap-mdpi/ic_launcher_round.png"
+            "$IM" "$SRC" -resize 72x72 "$RES/mipmap-hdpi/ic_launcher.png"
+            "$IM" "$SRC" -resize 72x72 "$RES/mipmap-hdpi/ic_launcher_round.png"
+            "$IM" "$SRC" -resize 96x96 "$RES/mipmap-xhdpi/ic_launcher.png"
+            "$IM" "$SRC" -resize 96x96 "$RES/mipmap-xhdpi/ic_launcher_round.png"
+            "$IM" "$SRC" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher.png"
+            "$IM" "$SRC" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher_round.png"
+            "$IM" "$SRC" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher.png"
+            "$IM" "$SRC" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher_round.png"
+            "$IM" "$SRC" -resize 312x312 -gravity center -background "#000000" -extent 432x432 "$RES/mipmap-xxxhdpi/ic_launcher_foreground.png"
+            "$IM" "$SRC" -resize 234x234 -gravity center -background "#000000" -extent 324x324 "$RES/mipmap-xxhdpi/ic_launcher_foreground.png"
+            "$IM" "$SRC" -resize 156x156 -gravity center -background "#000000" -extent 216x216 "$RES/mipmap-xhdpi/ic_launcher_foreground.png"
+            "$IM" "$SRC" -resize 117x117 -gravity center -background "#000000" -extent 162x162 "$RES/mipmap-hdpi/ic_launcher_foreground.png"
+            "$IM" "$SRC" -resize 78x78 -gravity center -background "#000000" -extent 108x108 "$RES/mipmap-mdpi/ic_launcher_foreground.png"
           fi
 
-          # Add Android location permissions for live Family Map GPS
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ] && ! grep -q "ACCESS_FINE_LOCATION" "$MANIFEST"; then
-            sed -i 's|<application|    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <application|' "$MANIFEST"
-          fi
+          python3 - << 'PY'
+          import os, xml.etree.ElementTree as ET
 
-          # Set solid dark splash background color for adaptive icons
-          BG_XML="android/app/src/main/res/values/ic_launcher_background.xml"
-          mkdir -p "android/app/src/main/res/values"
-          cat > "$BG_XML" << 'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <color name="ic_launcher_background">#000000</color>
-          </resources>
-          EOF
+          # 1. Adaptive icon background color
+          bg_path = 'android/app/src/main/res/values/ic_launcher_background.xml'
+          os.makedirs(os.path.dirname(bg_path), exist_ok=True)
+          with open(bg_path, 'w', encoding='utf-8') as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#000000</color>\n</resources>\n')
+          ET.parse(bg_path)
 
-      - name: Set auto-incrementing version code for in-place updates
-        run: |
-          VERSION_CODE="${{ github.run_number }}"
-          VERSION_NAME="1.0.${{ github.run_number }}"
-          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
-          sed -i "s/versionCode [0-9]\+/versionCode ${VERSION_CODE}/g" android/app/build.gradle
-          sed -i "s/versionName \"[^\"]*\"/versionName \"${VERSION_NAME}\"/g" android/app/build.gradle
+          # 2. Confirm app_name is Family Nest
+          strings_path = 'android/app/src/main/res/values/strings.xml'
+          if os.path.exists(strings_path):
+              txt = open(strings_path, encoding='utf-8').read()
+              tree = ET.fromstring(txt)
+              for s in tree.findall('string'):
+                  if s.attrib.get('name') in ('app_name', 'title_activity_main'):
+                      s.text = 'Family Nest'
+              ET.ElementTree(tree).write(strings_path, encoding='utf-8', xml_declaration=True)
+              ET.parse(strings_path)
 
-      - name: Check signing secrets
+          # 3. Add GPS permissions for live Family Map
+          manifest_path = 'android/app/src/main/AndroidManifest.xml'
+          if os.path.exists(manifest_path):
+              mtxt = open(manifest_path, encoding='utf-8').read()
+              perms = []
+              if 'ACCESS_COARSE_LOCATION' not in mtxt:
+                  perms.append('    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />')
+              if 'ACCESS_FINE_LOCATION' not in mtxt:
+                  perms.append('    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />')
+              if perms:
+                  mtxt = mtxt.replace('</manifest>', '\n'.join(perms) + '\n</manifest>')
+                  with open(manifest_path, 'w', encoding='utf-8') as f:
+                      f.write(mtxt)
+              ET.parse(manifest_path)
+
+          # 4. Patch MainActivity.java so WebView never overlaps Android status bar, camera cutout, or navigation bar
+          java_matches = []
+          for root, _, files in os.walk('android/app/src/main/java'):
+              if 'MainActivity.java' in files:
+                  java_matches.append(os.path.join(root, 'MainActivity.java'))
+
+          if java_matches:
+              main_java = java_matches[0]
+              old_txt = open(main_java, encoding='utf-8').read()
+              pkg_line = 'package app.familynest.home;'
+              for line in old_txt.splitlines():
+                  s = line.strip()
+                  if s.startswith('package ') and s.endswith(';'):
+                      pkg_line = s
+                      break
+
+              patched_java = f"""{pkg_line}
+
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.View;
+import androidx.activity.EdgeToEdge;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {{
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {{
+        super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
+
+        final int nightModeFlags = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        final boolean isDark = nightModeFlags == Configuration.UI_MODE_NIGHT_YES;
+        final int barBgColor = Color.parseColor(isDark ? "#070d16" : "#eef2f7");
+
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (controller != null) {{
+            controller.setAppearanceLightStatusBars(!isDark);
+            controller.setAppearanceLightNavigationBars(!isDark);
+        }}
+
+        View content = findViewById(android.R.id.content);
+        if (content != null) {{
+            content.setBackgroundColor(barBgColor);
+            ViewCompat.setOnApplyWindowInsetsListener(content, (view, windowInsets) -> {{
+                Insets insets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout()
+                    | WindowInsetsCompat.Type.ime()
+                );
+                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            }});
+            ViewCompat.requestApplyInsets(content);
+        }}
+    }}
+}}
+"""
+              with open(main_java, 'w', encoding='utf-8') as f:
+                  f.write(patched_java)
+              print(f'Patched {main_java} with safe-area WindowInsetsCompat padding OK')
+
+          print('Android XML resources validated OK')
+          PY
+
+      - name: Set auto-incrementing version code and check signing
         id: signing
+        shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BUILD_TYPE_INPUT: ${{ inputs.build_type }}
         run: |
-          if [ "${{ github.event.inputs.build_type }}" != "debug" ] && [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
-            cat >> android/app/build.gradle << 'EOF'
+          set -euo pipefail
+          VERSION_CODE="${{ github.run_number }}"
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          sed -i -E "s/versionCode [0-9]+/versionCode ${VERSION_CODE}/g" android/app/build.gradle
+          sed -i -E "s/versionName \"[^\"]*\"/versionName \"${VERSION_NAME}\"/g" android/app/build.gradle
 
-          android {
-              signingConfigs {
+          if [ "${BUILD_TYPE_INPUT:-auto}" != "debug" ] && [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '\n\r ' | base64 -d > android/app/release.keystore
+            if ! keytool -list -keystore android/app/release.keystore -storepass "$KEYSTORE_PASS" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+              echo "::error::Invalid Android signing keystore, password, or alias in GitHub Secrets."
+              exit 1
+            fi
+
+            python3 - << 'PY'
+          path = 'android/app/build.gradle'
+          txt = open(path, encoding='utf-8').read()
+
+          signing_block = """    signingConfigs {
                   release {
                       storeFile file("release.keystore")
                       storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
@@ -143,14 +279,23 @@ jobs:
                       keyPassword System.getenv("ANDROID_KEY_PASSWORD")
                   }
               }
-              buildTypes {
-                  release {
-                      signingConfig signingConfigs.release
-                      minifyEnabled false
-                  }
-              }
-          }
-          EOF
+              buildTypes {"""
+
+          if 'signingConfigs {' not in txt:
+              assert 'buildTypes {' in txt, 'Could not find buildTypes block in android/app/build.gradle'
+              txt = txt.replace('buildTypes {', signing_block, 1)
+
+          txt = txt.replace(
+              'minifyEnabled true',
+              'signingConfig signingConfigs.release\n            minifyEnabled false',
+              1,
+          )
+
+          with open(path, 'w', encoding='utf-8') as f:
+              f.write(txt)
+          print('Injected release signing config cleanly')
+          PY
+
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
@@ -158,30 +303,45 @@ jobs:
 
       - name: Build Android APK
         working-directory: android
+        shell: bash
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           chmod +x gradlew
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            ./gradlew assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk "../Family-Nest-signed-v${VERSION_NAME}.apk"
+            ./gradlew assembleRelease --no-daemon --stacktrace
+            APK_SRC="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+            if [ -z "$APK_SRC" ]; then
+              echo "::error::Release APK was not produced."
+              exit 1
+            fi
+            cp "$APK_SRC" "../Family-Nest-signed-v${VERSION_NAME}.apk"
             echo "APK_FILE=Family-Nest-signed-v${VERSION_NAME}.apk" >> "$GITHUB_ENV"
           else
-            ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk "../Family-Nest-v${VERSION_NAME}.apk"
+            ./gradlew assembleDebug --no-daemon --stacktrace
+            APK_SRC="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
+            if [ -z "$APK_SRC" ]; then
+              echo "::error::Debug APK was not produced."
+              exit 1
+            fi
+            cp "$APK_SRC" "../Family-Nest-v${VERSION_NAME}.apk"
             echo "APK_FILE=Family-Nest-v${VERSION_NAME}.apk" >> "$GITHUB_ENV"
           fi
 
       - name: Report Android debug signing fingerprint
         if: steps.signing.outputs.signed != 'true'
+        shell: bash
         run: |
-          SHA1="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}')"
-          echo "### Android Google Sign-In setup" >> "$GITHUB_STEP_SUMMARY"
-          printf 'Package name: %s\n' 'app.familynest.home' >> "$GITHUB_STEP_SUMMARY"
-          printf 'Debug signing SHA-1: %s\n' "$SHA1" >> "$GITHUB_STEP_SUMMARY"
-          echo "Register this package name and SHA-1 as an Android OAuth client in the same Google Cloud project as the Firebase Web OAuth client." >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$HOME/.android/debug.keystore" ]; then
+            SHA1="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}')"
+            echo "### Android Google Sign-In setup" >> "$GITHUB_STEP_SUMMARY"
+            printf 'Package name: %s\n' 'app.familynest.home' >> "$GITHUB_STEP_SUMMARY"
+            printf 'Debug signing SHA-1: %s\n' "$SHA1" >> "$GITHUB_STEP_SUMMARY"
+            echo "Register this package name and SHA-1 as an Android OAuth client in the same Google Cloud project as the Firebase Web OAuth client." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -189,15 +349,17 @@ jobs:
           name: Family-Nest-APK
           path: ${{ env.APK_FILE }}
           retention-days: 30
+          if-no-files-found: error
 
       - name: Build summary
+        shell: bash
         run: |
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            echo "### Family Nest Signed APK Built ✅" >> "$GITHUB_STEP_SUMMARY"
-            echo "Download **Family-Nest-APK** from the Artifacts section below." >> "$GITHUB_STEP_SUMMARY"
+            echo "### Family Nest Signed APK Built" >> "$GITHUB_STEP_SUMMARY"
+            echo "Download **Family-Nest-APK** (\`${APK_FILE}\`) from **Artifacts** below." >> "$GITHUB_STEP_SUMMARY"
             echo "Future builds signed with the same GitHub secrets will install right over the old app without uninstalling." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "### Family Nest APK Built ✅" >> "$GITHUB_STEP_SUMMARY"
-            echo "Download **Family-Nest-APK** from the Artifacts section below." >> "$GITHUB_STEP_SUMMARY"
-            echo "Tip: To enable permanent release signing so updates always install over the old app across machines/repos, add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in **Settings → Secrets and variables → Actions**. See `ANDROID_APK_GUIDE.md`." >> "$GITHUB_STEP_SUMMARY"
+            echo "### Family Nest APK Built" >> "$GITHUB_STEP_SUMMARY"
+            echo "Download **Family-Nest-APK** (\`${APK_FILE}\`) from **Artifacts** below." >> "$GITHUB_STEP_SUMMARY"
+            echo "Tip: To enable permanent release signing so updates always install over the old app across machines/repos, add \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, and \`ANDROID_KEY_PASSWORD\` in **Settings -> Secrets and variables -> Actions**. See \`ANDROID_APK_GUIDE.md\`." >> "$GITHUB_STEP_SUMMARY"
           fi
