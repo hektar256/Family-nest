@@ -1,10 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signOut,
   User,
 } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
+import { SocialLogin, type GoogleLoginResponseOnline } from '@capgo/capacitor-social-login';
 import {
   arrayRemove,
   arrayUnion,
@@ -59,6 +63,7 @@ import {
   extractInviteCode,
   googleProvider,
   handleFirestoreError,
+  firebaseConfig,
   makeId,
   OperationType,
   storage,
@@ -303,6 +308,9 @@ function mapRouteToTab(route: RouteId): PrimaryTab {
 }
 
 const OFFLINE_CACHE_KEY = 'family_nest_offline_ids_v1';
+
+// Initialize the native Google provider once per app process.
+let nativeGoogleLoginInitialization: Promise<void> | null = null;
 
 function loadOfflineIds(): Record<string, OfflineStatus> {
   try {
@@ -1124,7 +1132,40 @@ export const FamilyNestProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   // --- Auth & Family Onboarding ---
   const signInWithGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
+    if (!Capacitor.isNativePlatform()) {
+      // Keep the existing browser sign-in behavior for the web app.
+      await signInWithPopup(auth, googleProvider);
+      return;
+    }
+
+    // Android/iOS must use the native account picker, not an OAuth popup
+    // embedded in the Capacitor WebView.
+    if (!nativeGoogleLoginInitialization) {
+      nativeGoogleLoginInitialization = SocialLogin.initialize({
+        google: {
+          webClientId: firebaseConfig.oAuthClientId,
+          mode: 'online',
+        },
+      });
+    }
+    await nativeGoogleLoginInitialization;
+
+    const response = await SocialLogin.login({
+      provider: 'google',
+      options: { scopes: ['email', 'profile'] },
+    });
+
+    if (response.result.responseType !== 'online') {
+      throw new Error('Google sign-in did not return an online ID token.');
+    }
+
+    const googleResult = response.result as GoogleLoginResponseOnline;
+    if (!googleResult.idToken) {
+      throw new Error('Google sign-in did not return an ID token. Check the Android OAuth client ID and signing certificate.');
+    }
+
+    const credential = GoogleAuthProvider.credential(googleResult.idToken);
+    await signInWithCredential(auth, credential);
   }, []);
 
   const signOutUser = useCallback(async () => {
