@@ -1,0 +1,6 @@
+{
+  "name": "Family Nest",
+  "description": "A private, Mediterranean-inspired family lifestyle ecosystem for shared memories, coordination, wellness, events, household management, and personal reflection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,383 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile, preferences, PII email, and active family reference.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "firstName": { "type": "string", "maxLength": 60 },
+        "initials": { "type": "string", "maxLength": 4 },
+        "avatarTone": { "type": "string", "maxLength": 20 },
+        "relationship": { "type": "string", "maxLength": 80 },
+        "birthday": { "type": "string", "maxLength": 20 },
+        "familyId": { "type": "string", "maxLength": 128 },
+        "themeId": { "type": "string", "maxLength": 40 },
+        "appearanceMode": { "type": "string", "enum": ["light", "dark", "system"] },
+        "biometricEnabled": { "type": "boolean" },
+        "diaryLocked": { "type": "boolean" },
+        "autoOfflineEnabled": { "type": "boolean" },
+        "weightShareEnabled": { "type": "boolean" },
+        "weightStartKg": { "type": "number" },
+        "weightTargetKg": { "type": "number" },
+        "weeklyGoalKg": { "type": "number" },
+        "hydrationGlasses": { "type": "number" },
+        "hydrationGoal": { "type": "number" },
+        "calorieGoal": { "type": "number" },
+        "homeConfig": { "type": "object" },
+        "notificationPrefs": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "firstName", "initials", "themeId", "appearanceMode", "createdAt", "updatedAt"]
+    },
+    "Family": {
+      "title": "Family",
+      "description": "Shared family workspace root document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "motto": { "type": "string", "maxLength": 140 },
+        "homeAddress": { "type": "string", "maxLength": 200 },
+        "coverImage": { "type": "string", "maxLength": 600 },
+        "createdYear": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "createdAt", "updatedAt"]
+    },
+    "FamilyMember": {
+      "title": "FamilyMember",
+      "description": "Non-PII family membership record inside a family workspace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "firstName": { "type": "string", "maxLength": 60 },
+        "initials": { "type": "string", "maxLength": 4 },
+        "role": { "type": "string", "enum": ["admin", "member"] },
+        "relationship": { "type": "string", "maxLength": 80 },
+        "birthday": { "type": "string", "maxLength": 20 },
+        "avatarTone": { "type": "string", "maxLength": 20 },
+        "joinedWithInvite": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "permissions": { "type": "object" },
+        "location": { "type": "object" },
+        "activitySummary": { "type": "object" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "firstName", "initials", "role", "joinedAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Exact-code lookup document enabling invited users to join a family.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "familyName": { "type": "string", "maxLength": 100 },
+        "invitedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "relationship": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["admin", "member"] },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
+        "acceptedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "familyId", "familyName", "invitedBy", "name", "relationship", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Album": {
+      "title": "Album",
+      "description": "Shared family photo/video album.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 400 },
+        "coverMemoryId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "Shared family photo or video metadata document (no large base64 blobs).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["photo", "video"] },
+        "src": { "type": "string", "maxLength": 1200 },
+        "aspect": { "type": "string", "enum": ["landscape", "portrait", "wide"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "caption": { "type": "string", "maxLength": 1000 },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "fileType": { "type": "string", "maxLength": 80 },
+        "fileSizeMb": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "albumIds": { "type": "array" },
+        "locationLabel": { "type": "string", "maxLength": 120 },
+        "favoriteBy": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "src", "title", "uploadedBy", "createdAt", "updatedAt"]
+    },
+    "MemoryViewer": {
+      "title": "MemoryViewer",
+      "description": "Per-user view coverage log for a family memory.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "initials": { "type": "string", "maxLength": 4 },
+        "avatarTone": { "type": "string", "maxLength": 20 },
+        "viewCount": { "type": "number" },
+        "firstViewedAt": { "type": "string", "format": "date-time" },
+        "lastViewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "name", "viewCount", "firstViewedAt", "lastViewedAt"]
+    },
+    "MemoryComment": {
+      "title": "MemoryComment",
+      "description": "Family comment on a memory.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "memberName": { "type": "string", "maxLength": 120 },
+        "initials": { "type": "string", "maxLength": 4 },
+        "avatarTone": { "type": "string", "maxLength": 20 },
+        "text": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "memberId", "text", "createdAt"]
+    },
+    "MemoryReaction": {
+      "title": "MemoryReaction",
+      "description": "Reaction emoji by a family member on a memory.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "maxLength": 128 },
+        "emoji": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "emoji", "createdAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Shared or private task item with subtasks and history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "dueTime": { "type": "string", "maxLength": 12 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "category": { "type": "string", "maxLength": 40 },
+        "scope": { "type": "string", "enum": ["shared", "personal"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "assignedTo": { "type": "string", "maxLength": 128 },
+        "repeat": { "type": "string", "enum": ["none", "daily", "weekly", "monthly"] },
+        "completed": { "type": "boolean" },
+        "subtasks": { "type": "array" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "dueDate", "priority", "category", "scope", "createdBy", "assignedTo", "completed", "createdAt", "updatedAt"]
+    },
+    "CalendarEvent": {
+      "title": "CalendarEvent",
+      "description": "Shared family event or birthday.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "date": { "type": "string", "maxLength": 20 },
+        "startTime": { "type": "string", "maxLength": 12 },
+        "endTime": { "type": "string", "maxLength": 12 },
+        "location": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "reminder": { "type": "string", "maxLength": 60 },
+        "repeat": { "type": "string", "enum": ["none", "weekly", "monthly", "yearly"] },
+        "isBirthday": { "type": "boolean" },
+        "rsvpByMember": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "date", "createdBy", "repeat", "createdAt", "updatedAt"]
+    },
+    "MaintenanceItem": {
+      "title": "MaintenanceItem",
+      "description": "Household maintenance reminder record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "item": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 800 },
+        "lastCompleted": { "type": "string", "maxLength": 20 },
+        "nextDue": { "type": "string", "maxLength": 20 },
+        "assignedTo": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "completed": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "item", "category", "nextDue", "assignedTo", "completed", "createdBy", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Household inventory item with location and warranty.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 60 },
+        "quantity": { "type": "number" },
+        "location": { "type": "string", "maxLength": 120 },
+        "purchaseDate": { "type": "string", "maxLength": 20 },
+        "warrantyUntil": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "imageSrc": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "quantity", "location", "purchaseDate", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Family or personal notification alert.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 400 },
+        "type": { "type": "string", "maxLength": 30 },
+        "read": { "type": "boolean" },
+        "targetRoute": { "type": "string", "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "body", "type", "read", "targetRoute", "createdAt"]
+    },
+    "DiaryEntry": {
+      "title": "DiaryEntry",
+      "description": "Strictly private user diary reflection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "content": { "type": "string", "maxLength": 5000 },
+        "date": { "type": "string", "maxLength": 40 },
+        "tags": { "type": "array" },
+        "isFavorite": { "type": "boolean" },
+        "moodLabel": { "type": "string", "maxLength": 60 },
+        "imageSrc": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "content", "date", "isFavorite", "createdAt", "updatedAt"]
+    },
+    "WorkoutSession": {
+      "title": "WorkoutSession",
+      "description": "Personal workout log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 30 },
+        "title": { "type": "string", "maxLength": 140 },
+        "date": { "type": "string", "maxLength": 20 },
+        "durationMin": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "calories": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "type", "title", "date", "durationMin", "createdAt"]
+    },
+    "WeightEntry": {
+      "title": "WeightEntry",
+      "description": "Strictly private weight log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 20 },
+        "weightKg": { "type": "number" },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "date", "weightKg", "createdAt"]
+    },
+    "MealLog": {
+      "title": "MealLog",
+      "description": "Strictly private nutrition log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 20 },
+        "mealType": { "type": "string", "enum": ["Breakfast", "Lunch", "Dinner", "Snack"] },
+        "description": { "type": "string", "maxLength": 300 },
+        "calories": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "date", "mealType", "description", "calories", "createdAt"]
+    },
+    "FitnessProgrammeItem": {
+      "title": "FitnessProgrammeItem",
+      "description": "User weekly fitness programme item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "day": { "type": "string", "maxLength": 20 },
+        "title": { "type": "string", "maxLength": 140 },
+        "durationMin": { "type": "number" },
+        "focus": { "type": "string", "maxLength": 140 },
+        "instructions": { "type": "string", "maxLength": 800 },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "day", "title", "durationMin", "completed", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "UserProfile" }, "description": "Owner-only profile, PII email, and preferences." },
+    "/users/{uid}/diary/{entryId}": { "schema": { "$ref": "DiaryEntry" }, "description": "Strictly private diary reflections." },
+    "/users/{uid}/workouts/{workoutId}": { "schema": { "$ref": "WorkoutSession" }, "description": "Personal workout logs." },
+    "/users/{uid}/weightEntries/{entryId}": { "schema": { "$ref": "WeightEntry" }, "description": "Strictly private weight entries." },
+    "/users/{uid}/meals/{mealId}": { "schema": { "$ref": "MealLog" }, "description": "Strictly private meal diary." },
+    "/users/{uid}/programme/{itemId}": { "schema": { "$ref": "FitnessProgrammeItem" }, "description": "Personal workout schedule." },
+    "/users/{uid}/personalTasks/{taskId}": { "schema": { "$ref": "Task" }, "description": "Strictly private personal tasks." },
+    "/users/{uid}/notifications/{notifId}": { "schema": { "$ref": "Notification" }, "description": "User notifications." },
+    "/inviteCodes/{code}": { "schema": { "$ref": "InviteCode" }, "description": "Exact-code invite lookup document." },
+    "/families/{familyId}": { "schema": { "$ref": "Family" }, "description": "Shared family workspace root." },
+    "/families/{familyId}/members/{memberUid}": { "schema": { "$ref": "FamilyMember" }, "description": "Family members subcollection (non-PII)." },
+    "/families/{familyId}/invitations/{code}": { "schema": { "$ref": "InviteCode" }, "description": "Family-managed invitation history." },
+    "/families/{familyId}/albums/{albumId}": { "schema": { "$ref": "Album" }, "description": "Shared family albums." },
+    "/families/{familyId}/memories/{memoryId}": { "schema": { "$ref": "Memory" }, "description": "Shared family memories metadata." },
+    "/families/{familyId}/memories/{memoryId}/viewers/{viewerUid}": { "schema": { "$ref": "MemoryViewer" }, "description": "Genuine viewer coverage logs." },
+    "/families/{familyId}/memories/{memoryId}/comments/{commentId}": { "schema": { "$ref": "MemoryComment" }, "description": "Memory comments." },
+    "/families/{familyId}/memories/{memoryId}/reactions/{reactionId}": { "schema": { "$ref": "MemoryReaction" }, "description": "Memory reactions." },
+    "/families/{familyId}/tasks/{taskId}": { "schema": { "$ref": "Task" }, "description": "Shared family tasks." },
+    "/families/{familyId}/events/{eventId}": { "schema": { "$ref": "CalendarEvent" }, "description": "Shared family events and birthdays." },
+    "/families/{familyId}/maintenance/{itemId}": { "schema": { "$ref": "MaintenanceItem" }, "description": "Household maintenance records." },
+    "/families/{familyId}/inventory/{itemId}": { "schema": { "$ref": "InventoryItem" }, "description": "Household inventory records." }
+  }
+}

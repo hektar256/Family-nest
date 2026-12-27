@@ -1,0 +1,178 @@
+name: Build Family Nest Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build type (release uses your signing secrets if configured)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - debug
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Create Android project with Capacitor
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Apply Family Nest app icons and permissions
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick > /dev/null
+          SRC="public/assets/aistudio/file_00000000834c9208a870f2fc6b5477d7_e6cded0e.png"
+          if [ -f "$SRC" ]; then
+            RES="android/app/src/main/res"
+            mkdir -p "$RES/mipmap-mdpi" "$RES/mipmap-hdpi" "$RES/mipmap-xhdpi" "$RES/mipmap-xxhdpi" "$RES/mipmap-xxxhdpi"
+            convert "$SRC" -resize 48x48 "$RES/mipmap-mdpi/ic_launcher.png"
+            convert "$SRC" -resize 48x48 "$RES/mipmap-mdpi/ic_launcher_round.png"
+            convert "$SRC" -resize 72x72 "$RES/mipmap-hdpi/ic_launcher.png"
+            convert "$SRC" -resize 72x72 "$RES/mipmap-hdpi/ic_launcher_round.png"
+            convert "$SRC" -resize 96x96 "$RES/mipmap-xhdpi/ic_launcher.png"
+            convert "$SRC" -resize 96x96 "$RES/mipmap-xhdpi/ic_launcher_round.png"
+            convert "$SRC" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher.png"
+            convert "$SRC" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher_round.png"
+            convert "$SRC" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher.png"
+            convert "$SRC" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher_round.png"
+            convert "$SRC" -resize 312x312 -gravity center -background "#000000" -extent 432x432 "$RES/mipmap-xxxhdpi/ic_launcher_foreground.png"
+            convert "$SRC" -resize 234x234 -gravity center -background "#000000" -extent 324x324 "$RES/mipmap-xxhdpi/ic_launcher_foreground.png"
+            convert "$SRC" -resize 156x156 -gravity center -background "#000000" -extent 216x216 "$RES/mipmap-xhdpi/ic_launcher_foreground.png"
+            convert "$SRC" -resize 117x117 -gravity center -background "#000000" -extent 162x162 "$RES/mipmap-hdpi/ic_launcher_foreground.png"
+            convert "$SRC" -resize 78x78 -gravity center -background "#000000" -extent 108x108 "$RES/mipmap-mdpi/ic_launcher_foreground.png"
+          fi
+
+          # Add Android location permissions for live Family Map GPS
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ] && ! grep -q "ACCESS_FINE_LOCATION" "$MANIFEST"; then
+            sed -i 's|<application|    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <application|' "$MANIFEST"
+          fi
+
+          # Set solid dark splash background color for adaptive icons
+          BG_XML="android/app/src/main/res/values/ic_launcher_background.xml"
+          mkdir -p "android/app/src/main/res/values"
+          cat > "$BG_XML" << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#000000</color>
+          </resources>
+          EOF
+
+      - name: Set auto-incrementing version code for in-place updates
+        run: |
+          VERSION_CODE="${{ github.run_number }}"
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          sed -i "s/versionCode [0-9]\+/versionCode ${VERSION_CODE}/g" android/app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"${VERSION_NAME}\"/g" android/app/build.gradle
+
+      - name: Check signing secrets
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "${{ github.event.inputs.build_type }}" != "debug" ] && [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
+            cat >> android/app/build.gradle << 'EOF'
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("release.keystore")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Android APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk "../Family-Nest-signed-v${VERSION_NAME}.apk"
+            echo "APK_FILE=Family-Nest-signed-v${VERSION_NAME}.apk" >> "$GITHUB_ENV"
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk "../Family-Nest-v${VERSION_NAME}.apk"
+            echo "APK_FILE=Family-Nest-v${VERSION_NAME}.apk" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Family-Nest-APK
+          path: ${{ env.APK_FILE }}
+          retention-days: 30
+
+      - name: Build summary
+        run: |
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            echo "### Family Nest Signed APK Built ✅" >> "$GITHUB_STEP_SUMMARY"
+            echo "Download **Family-Nest-APK** from the Artifacts section below." >> "$GITHUB_STEP_SUMMARY"
+            echo "Future builds signed with the same GitHub secrets will install right over the old app without uninstalling." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Family Nest APK Built ✅" >> "$GITHUB_STEP_SUMMARY"
+            echo "Download **Family-Nest-APK** from the Artifacts section below." >> "$GITHUB_STEP_SUMMARY"
+            echo "Tip: To enable permanent release signing so updates always install over the old app across machines/repos, add \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, and \`ANDROID_KEY_PASSWORD\` in **Settings → Secrets and variables → Actions**. See \`ANDROID_APK_GUIDE.md\`." >> "$GITHUB_STEP_SUMMARY"
+          fi
