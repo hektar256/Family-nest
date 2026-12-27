@@ -179,8 +179,8 @@ jobs:
         run: |
           SHA1="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}')"
           echo "### Android Google Sign-In setup" >> "$GITHUB_STEP_SUMMARY"
-          echo "Package name: `app.familynest.home`" >> "$GITHUB_STEP_SUMMARY"
-          echo "Debug signing SHA-1: `${SHA1}`" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Package name: %s\n' 'app.familynest.home' >> "$GITHUB_STEP_SUMMARY"
+          printf 'Debug signing SHA-1: %s\n' "$SHA1" >> "$GITHUB_STEP_SUMMARY"
           echo "Register this package name and SHA-1 as an Android OAuth client in the same Google Cloud project as the Firebase Web OAuth client." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
