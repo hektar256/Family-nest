@@ -39,11 +39,15 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          # Capacitor 9 requires Android API 37. The action expects a
-          # comma-separated package list; a YAML block would be passed as
-          # one invalid sdkmanager package argument.
-          packages: 'platform-tools,platforms;android-37,build-tools;37.0.0'
+        # Keep the action's package input at its default. Its packages input
+        # is a single SDK package path, not a comma-separated argument list.
+
+      - name: Install required Android SDK packages
+        run: |
+          # sdkmanager requires each SDK package path as its own argument.
+          sdkmanager --install "platforms;android-37" "build-tools;37.0.0"
+          test -d "$ANDROID_HOME/platforms/android-37"
+          test -d "$ANDROID_HOME/build-tools/37.0.0"
 
       - name: Install dependencies
         run: |
